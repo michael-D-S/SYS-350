@@ -1,0 +1,70 @@
+---
+# build-domain.yml: promote the Server Core VM to the first domain controller.
+#   ansible-playbook -i inventory.ini build-domain.yml
+# NOTE: the AD modules live in the microsoft.ad collection. The old
+# ansible.windows.win_domain / win_domain_membership names were removed in
+# ansible.windows 3.0.0.
+- name: Build the AD domain on the Server Core DC
+  hosts: dc
+  gather_facts: false
+  tasks:
+    # Rename first: the forest records the DC's name at promotion time.
+    - name: Set the DC hostname to dc (FQDN dc.{{ student_name }}.local)
+      ansible.windows.win_hostname:
+        name: "dc"
+      register: dc_hostname
+
+    - name: Reboot if the hostname changed
+      ansible.windows.win_reboot:
+      when: dc_hostname.reboot_required
+
+    # The local Administrator becomes the domain Administrator at promotion.
+    - name: Enable the built-in Administrator and set its password
+      ansible.windows.win_powershell:
+        script: |
+          net user Administrator '{{ domain_admin_password }}'
+          net user Administrator /active:yes
+
+    # A DC must resolve through its own DNS before the forest exists, or
+    # the promotion fails with "DCPromo exited with 11".
+    - name: Point the DC DNS at itself before forest creation
+      ansible.windows.win_dns_client:
+        adapter_names: "*"
+        ipv4_addresses:
+          - "127.0.0.1"
+
+    - name: Install the AD DS and DNS server features
+      ansible.windows.win_feature:
+        name:
+          - AD-Domain-Services
+          - DNS
+        include_management_tools: true
+        state: present
+      register: ad_features
+
+    - name: Reboot if the feature install asked for one
+      ansible.windows.win_reboot:
+      when: ad_features.reboot_required
+
+    - name: Create the new forest {{ ad_domain }}
+      microsoft.ad.domain:
+        dns_domain_name: "{{ ad_domain }}"
+        safe_mode_password: "{{ safe_mode_password }}"
+        install_dns: true
+        reboot: true
+
+    # After promotion the NIC profile flips to Domain and profile-scoped rules
+    # stop matching, so the join fails with "domain could not be contacted".
+    - name: Open the AD service ports on every firewall profile
+      ansible.windows.win_shell: |
+        New-NetFirewallRule -DisplayName ad-lab-tcp -Direction Inbound -Protocol TCP -Action Allow -LocalPort 53,88,135,389,445,464,636,3268,3269 -Profile Any -ErrorAction SilentlyContinue
+        New-NetFirewallRule -DisplayName ad-lab-udp -Direction Inbound -Protocol UDP -Action Allow -LocalPort 53,88,123,389,464 -Profile Any -ErrorAction SilentlyContinue
+
+    - name: Verify this VM is a domain controller for {{ ad_domain }}
+      ansible.windows.win_powershell:
+        script: |
+          $cs = Get-CimInstance Win32_ComputerSystem
+          if ($cs.Domain -ne '{{ ad_domain }}') {
+            throw "expected domain {{ ad_domain }}, got $($cs.Domain)"
+          }
+          "domain controller for $($cs.Domain)"

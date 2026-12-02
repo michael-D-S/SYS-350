@@ -1,0 +1,5 @@
+---
+# host_vars/dc.yml: the domain Administrator. The UPN form gets a full remote
+# token on a DC; the bare name is ambiguous after promotion.
+ansible_user: "Administrator@msargent.local"
+ansible_password: "{{ domain_admin_password }}"

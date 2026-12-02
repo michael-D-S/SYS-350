@@ -1,0 +1,7 @@
+---
+# group_vars/all.yml: lab-wide values.
+# Throwaway credentials for the course lab. Real deployments keep secrets in
+# ansible-vault:
+#   ansible-vault encrypt_string 'Real-Password' --name domain_admin_password
+domain_admin_password: "Lab-Domain-2026"
+safe_mode_password: "Lab-SafeMode-2026"

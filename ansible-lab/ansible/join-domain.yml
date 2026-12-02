@@ -1,0 +1,45 @@
+---
+# join-domain.yml: join the Windows 11 client to the domain.
+#   ansible-playbook -i inventory.ini join-domain.yml
+# DNS comes first: a Windows machine can only join a domain whose DNS zone it
+# can resolve, and the DC is the DNS server for its own zone.
+- name: Join the Windows 11 client to the domain
+  hosts: windows_clients
+  gather_facts: false
+  tasks:
+    # Rename first so the FQDN is client.<student_name>.local after the join.
+    - name: Set the client hostname to client (FQDN client.{{ student_name }}.local)
+      ansible.windows.win_hostname:
+        name: "client"
+      register: client_hostname
+
+    - name: Reboot if the hostname changed
+      ansible.windows.win_reboot:
+      when: client_hostname.reboot_required
+
+    # dc_ip is the DC's static address, written into inventory.ini by terraform.
+    - name: Point the client's DNS at the domain controller
+      ansible.windows.win_dns_client:
+        adapter_names: "*"
+        ipv4_addresses:
+          - "{{ dc_ip }}"
+
+    - name: Join {{ ad_domain }}
+      microsoft.ad.membership:
+        dns_domain_name: "{{ ad_domain }}"
+        domain_admin_user: "Administrator@{{ ad_domain }}"
+        domain_admin_password: "{{ domain_admin_password }}"
+        state: domain
+        # The module's own 600 s reboot wait times out on slow lab VMs.
+        reboot: false
+
+    - name: Reboot so domain membership takes effect
+      ansible.windows.win_reboot:
+        reboot_timeout: 1200
+
+    - name: Verify domain membership
+      ansible.windows.win_powershell:
+        script: |
+          $cs = Get-CimInstance Win32_ComputerSystem
+          if (-not $cs.PartOfDomain) { throw "not domain joined" }
+          "joined $($cs.Domain)"
