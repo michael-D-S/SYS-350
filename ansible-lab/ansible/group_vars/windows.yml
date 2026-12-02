@@ -1,0 +1,9 @@
+---
+# group_vars/windows.yml: Windows over WinRM.
+# ntlm + no cert validation is the lab setting; real estates use Kerberos
+# with CredSSP or certificate auth.
+ansible_connection: winrm
+ansible_winrm_transport: ntlm
+ansible_winrm_server_cert_validation: ignore
+ansible_port: 5985
+ansible_winrm_scheme: http

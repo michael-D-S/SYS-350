@@ -1,0 +1,5 @@
+---
+# host_vars/client.yml: manage the client as the DOMAIN Administrator.
+# The bare local name is UAC-filtered on a domain member.
+ansible_user: "msargent\\Administrator"
+ansible_password: "{{ domain_admin_password }}"
